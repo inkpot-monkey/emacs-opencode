@@ -15,10 +15,34 @@
   "Return nil when type field is absent."
   (should (null (opencode-sse--extract-event-type "{\"data\":{}}"))))
 
+(ert-deftest test-opencode-sse/extract-event-type-after-id ()
+  "Extract type when a scalar key precedes it.
+This is the shape OpenCode 1.18 actually emits."
+  (should (equal (opencode-sse--extract-event-type
+                  "{\"id\":\"evt_01f092cfc0015ikNrLF7wggV0v\",\"type\":\"server.connected\",\"properties\":{}}")
+                 "server.connected")))
+
+(ert-deftest test-opencode-sse/extract-event-type-after-scalars ()
+  "Extract type past leading numeric, boolean and null values."
+  (should (equal (opencode-sse--extract-event-type
+                  "{\"n\":-1.5e3,\"ok\":true,\"x\":null,\"type\":\"foo\"}")
+                 "foo")))
+
 (ert-deftest test-opencode-sse/extract-event-type-not-first ()
-  "Return nil when type is not the first key."
+  "Extract type even when a nested object precedes it.
+The regexp scan misses this shape, so the JSON fallback answers it."
+  (should (equal (opencode-sse--extract-event-type
+                  "{\"data\":{},\"type\":\"foo\"}")
+                 "foo")))
+
+(ert-deftest test-opencode-sse/extract-event-type-invalid-json ()
+  "Return nil for input that is neither scannable nor parseable."
+  (should (null (opencode-sse--extract-event-type "{\"data\":"))))
+
+(ert-deftest test-opencode-sse/extract-event-type-non-string ()
+  "Return nil when the top-level type is not a string."
   (should (null (opencode-sse--extract-event-type
-                 "{\"data\":{},\"type\":\"foo\"}"))))
+                 "{\"data\":{},\"type\":42}"))))
 
 (ert-deftest test-opencode-sse/extract-event-type-empty-string ()
   "Return nil for empty input."

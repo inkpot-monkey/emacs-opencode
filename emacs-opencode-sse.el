@@ -175,11 +175,43 @@ Returns the payload portion, or STR unchanged if no prefix is found."
       (substring str 6)
     str))
 
+(defconst opencode-sse--event-type-regexp
+  (concat "\\`{"
+          ;; Any number of leading top-level keys with scalar values.  The
+          ;; server does not promise key order, so `type' is not
+          ;; necessarily first.
+          "\\(?:\"[^\"]*\":"
+          "\\(?:\"[^\"]*\"\\|-?[0-9.]+\\(?:[eE][-+]?[0-9]+\\)?\\|true\\|false\\|null\\)"
+          ",\\)*"
+          "\"type\":\"\\([^\"]+\\)\"")
+  "Regexp matching a top-level string `type' key in a compact JSON object.
+Skips any preceding top-level keys whose values are JSON scalars.  Group
+1 is the type.  Nested objects or arrays before `type' are not matched;
+`opencode-sse--extract-event-type' falls back to a full parse there.")
+
 (defun opencode-sse--extract-event-type (data)
-  "Extract the event type from raw SSE DATA without JSON parsing.
+  "Extract the event type from raw SSE DATA.
+Scan DATA with a regexp first, so that events with no registered handler
+are never JSON-parsed.  Fall back to a full parse when the scan misses,
+because the server does not promise key order: OpenCode 1.18 emits
+{\"id\":...,\"type\":...} where earlier versions led with \"type\".
 Returns the type string, or nil if it cannot be extracted."
-  (when (string-match "\\`{\"type\":\"\\([^\"]+\\)\"" data)
-    (match-string 1 data)))
+  (unless (string-empty-p data)
+    (or (and (string-match opencode-sse--event-type-regexp data)
+             (match-string 1 data))
+        (opencode-sse--extract-event-type-slow data))))
+
+(defun opencode-sse--extract-event-type-slow (data)
+  "Extract the event type from DATA by parsing it as JSON.
+Fallback for `opencode-sse--extract-event-type' when its regexp scan
+misses.  Returns nil when DATA is not a JSON object, or has no top-level
+string `type'."
+  (let ((payload (condition-case nil
+                     (opencode-sse--decode-data data)
+                   (error nil))))
+    (when (and (listp payload) (not (null payload)))
+      (let ((type (alist-get 'type payload)))
+        (and (stringp type) type)))))
 
 (defun opencode-sse--finalize-event (connection fragments)
   "Finalize and dispatch an event built from FRAGMENTS.
